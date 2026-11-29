@@ -10,7 +10,7 @@ A small Android app protected by [PWF Auth](https://pwfauth.com): licence keys, 
 - **Live session**: the app checks in every 30 seconds, and the panel shows the phone in Sessions
 - **Kill switch**: ban, pause or expire a key in the panel, and the next check-in closes the app and tells the user why. Three check-ins in a row without a real answer close it too, so blocking the server does not keep the app open
 - **Encrypted**: every request and reply is sealed with your app secret (AES-256 and HMAC-SHA256)
-- **Signed by the server**: the server signs each reply for that one request with its own key (RSA-SHA256), and the app checks the signature with the public key inside `PWFLicense.kt`. A proxy, a hosts-file redirect or a fake server cannot sign anyone in, even with the app secret
+- **Signed by the server**: the server signs each reply for that one request, its query string and headers included, with its own key (RSA-SHA256), and the app checks the signature with the public key inside `PWFLicense.kt`. A proxy, a hosts-file redirect or a fake server cannot sign anyone in, even with the app secret
 
 ## Run it
 
@@ -78,11 +78,11 @@ It needs Android 8.0 (minSdk 26) or newer and nothing extra in Gradle: `org.json
 | `app/src/main/java/com/pwfauth/demo/AuthController.kt` | Sign-in, the heartbeat thread and the kill switch, as Compose state |
 | `app/src/main/java/com/pwfauth/demo/ui/` | The sign-in screen, the live session screen and the window that says why a session ended |
 
-## Updating from version 1.0
+## Updating from an older version
 
-Version 1.0 of this demo (SDK 2.1) did not check that a reply came from the license server. Version 1.1 uses the SDK generator's Android file (SDK 2.2), which refuses every reply the server did not sign for that very request
+Version 1.0 of this demo (SDK 2.1) did not check that a reply came from the license server. Version 1.1 (SDK 2.2) refuses every reply the server did not sign for that very request. Version 1.2 uses the SDK generator's Android file of SDK 2.3, which asks for the second version of signed replies: it also covers the query string, the `Authorization` header and the app secret of the request
 
-If your app has a `PWFLicense.kt` from SDK 2.1 or older (the first line of the file says which), download the Android file again from the SDK generator. The device ID is made the same way, so keys and accounts stay on the same phones
+If your app has a `PWFLicense.kt` from SDK 2.2 or older (the first line of the file says which), download the Android file again from the SDK generator. The device ID is made the same way, so keys and accounts stay on the same phones
 
 ## License
 

@@ -1,4 +1,4 @@
-// PWF Auth SDK v2.2 · Kotlin for Android
+// PWF Auth SDK v2.3 · Kotlin for Android
 // The SDK generator's Android file (panel → SDK generator → Android): the same code, with
 //   - the package com.pwfauth.demo instead of com.pwfauth.sdk
 //   - the server and the app secret from local.properties through BuildConfig (app/build.gradle.kts)
@@ -117,7 +117,7 @@ class PWFLicense(private val hwid: String) {
 
     private class Reply(val status: Int, val body: String?)
 
-    // PWF-REPLY-V1: the server's RSA-SHA256 signature over this request and this reply
+    // PWF-REPLY-V2: the server's RSA-SHA256 signature over this request and this reply
     private fun signatureValid(material: String, signature: String): Boolean = try {
         val key = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(SERVER_PUBLIC_KEY)))
         Signature.getInstance("SHA256withRSA").run {
@@ -147,6 +147,7 @@ class PWFLicense(private val hwid: String) {
             c.instanceFollowRedirects = false
             c.setRequestProperty("X-App-Secret", appSecret)
             c.setRequestProperty("X-PWF-Nonce", nonce)
+            c.setRequestProperty("X-PWF-Reply-Version", "2")
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
             if (body != null) {
                 c.doOutput = true
@@ -157,7 +158,11 @@ class PWFLicense(private val hwid: String) {
             val reply = stream?.use { it.readBytes() } ?: ByteArray(0)
             val sig = c.getHeaderField("X-PWF-Signature").orEmpty()
             if (sig.isEmpty()) throw PWFSecurityError("The license server's reply is not signed, so it cannot be trusted")
-            val material = listOf("PWF-REPLY-V1", nonce, method, url.path,
+            // PWF-REPLY-V2 also binds the query string, the Authorization header and the app secret this request carried
+            val material = listOf("PWF-REPLY-V2", nonce, method, url.path,
+                sha256Hex((url.query ?: "").toByteArray(Charsets.UTF_8)),
+                sha256Hex(headers["Authorization"].orEmpty().toByteArray(Charsets.UTF_8)),
+                sha256Hex(appSecret.toByteArray(Charsets.UTF_8)),
                 sha256Hex((body ?: "").toByteArray(Charsets.UTF_8)), status.toString(), sha256Hex(reply)).joinToString("\n")
             if (!signatureValid(material, sig))
                 throw PWFSecurityError("The license server's reply has a wrong signature, so it cannot be trusted")
@@ -362,7 +367,7 @@ class PWFLicense(private val hwid: String) {
         // The generated file has your app's values here; this project reads them from local.properties (BuildConfig)
         private val BASE_URL = BuildConfig.PWF_BASE_URL
         private val APP_SECRET = BuildConfig.PWF_APP_SECRET
-        // The license server signs every reply with the private half of this key (PWF-REPLY-V1),
+        // The license server signs every reply with the private half of this key (PWF-REPLY-V2),
         // here as its X.509 SubjectPublicKeyInfo in base64. A reply without a valid signature for
         // this very request never counts, so a proxy, a hosts-file redirect or a fake server
         // cannot answer for the server, even with the app secret

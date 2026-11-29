@@ -25,8 +25,8 @@ android {
         applicationId = "com.pwfauth.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         buildConfigField("String", "PWF_BASE_URL", "\"$pwfBase\"")
         buildConfigField("String", "PWF_APP_SECRET", "\"$pwfSecret\"")

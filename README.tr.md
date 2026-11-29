@@ -10,7 +10,7 @@
 - **Canlı oturum**: uygulama her 30 saniyede bir sunucuya bağlanır ve panel telefonu Sessions sayfasında gösterir
 - **Uzaktan durdurma**: panelde bir anahtarı yasaklayın, duraklatın veya süresini bitirin; bir sonraki kontrolde uygulama kapanır ve kullanıcıya nedenini bildirir. Art arda üç kontrol gerçek bir yanıt almazsa da kapanır, yani sunucuyu engellemek uygulamayı açık tutmaz
 - **Şifreli**: her istek ve yanıt, uygulama gizli anahtarınızla (app secret) şifrelenir ve imzalanır (AES-256 ve HMAC-SHA256)
-- **Sunucu imzalı**: sunucu her yanıtı yalnızca o istek için kendi anahtarıyla imzalar (RSA-SHA256), uygulama da imzayı `PWFLicense.kt` içindeki açık anahtarla doğrular. Bir proxy, hosts dosyasıyla yapılan bir yönlendirme veya sahte bir sunucu, app secret elinde olsa bile kimseyi uygulamaya sokamaz
+- **Sunucu imzalı**: sunucu her yanıtı yalnızca o istek için, sorgu dizesi ve başlıkları da dahil, kendi anahtarıyla imzalar (RSA-SHA256), uygulama da imzayı `PWFLicense.kt` içindeki açık anahtarla doğrular. Bir proxy, hosts dosyasıyla yapılan bir yönlendirme veya sahte bir sunucu, app secret elinde olsa bile kimseyi uygulamaya sokamaz
 
 ## Çalıştırma
 
@@ -78,11 +78,11 @@ Android 8.0 (minSdk 26) veya üstü gerekir ve Gradle'a ek bir bağımlılık ek
 | `app/src/main/java/com/pwfauth/demo/AuthController.kt` | Giriş, heartbeat iş parçacığı ve uzaktan durdurma, Compose state olarak |
 | `app/src/main/java/com/pwfauth/demo/ui/` | Giriş ekranı, canlı oturum ekranı ve oturumun neden sona erdiğini gösteren pencere |
 
-## 1.0 sürümünden güncelleme
+## Eski bir sürümden güncelleme
 
-Bu örneğin 1.0 sürümü (SDK 2.1), yanıtın lisans sunucusundan geldiğini doğrulamıyordu. 1.1 sürümü SDK generator'ın Android dosyasını (SDK 2.2) kullanır; bu dosya, sunucunun tam o istek için imzalamadığı her yanıtı reddeder
+Bu örneğin 1.0 sürümü (SDK 2.1), yanıtın lisans sunucusundan geldiğini doğrulamıyordu. 1.1 sürümü (SDK 2.2), sunucunun tam o istek için imzalamadığı her yanıtı reddeder. 1.2 sürümü SDK generator'ın SDK 2.3 Android dosyasını kullanır; bu dosya imzalı yanıtların ikinci sürümünü ister: imza, isteğin sorgu dizesini, `Authorization` başlığını ve uygulama gizli anahtarını da kapsar
 
-Uygulamanızda SDK 2.1 veya daha eski bir `PWFLicense.kt` varsa (dosyanın ilk satırı hangisi olduğunu yazar), Android dosyasını SDK generator'dan yeniden indirin. Cihaz kimliği aynı şekilde üretilir, bu yüzden anahtarlar ve hesaplar aynı telefonlarda kalır
+Uygulamanızda SDK 2.2 veya daha eski bir `PWFLicense.kt` varsa (dosyanın ilk satırı hangisi olduğunu yazar), Android dosyasını SDK generator'dan yeniden indirin. Cihaz kimliği aynı şekilde üretilir, bu yüzden anahtarlar ve hesaplar aynı telefonlarda kalır
 
 ## Lisans
 
