@@ -8,8 +8,9 @@
 - **登录**：使用许可证密钥或客户账户（用户名和密码）登录
 - **一个密钥对应一部手机**：每部手机都有自己的设备 ID，由 Android ID 和你的应用包名生成
 - **实时会话**：应用每 30 秒向服务器报到一次，后台的 Sessions 页面会显示这部手机
-- **远程停用**：在后台封禁、暂停某个密钥或让它过期，下一次报到时应用就会关闭，并告诉用户原因
-- **加密并签名**：每个请求和响应都用你的应用密钥（app secret）加密和签名（AES-256 与 HMAC-SHA256）
+- **远程停用**：在后台封禁、暂停某个密钥或让它过期，下一次报到时应用就会关闭，并告诉用户原因。连续三次报到都没有收到真正的回复，应用也会关闭，所以屏蔽服务器并不能让应用继续运行
+- **加密**：每个请求和响应都用你的应用密钥（app secret）加密和签名（AES-256 与 HMAC-SHA256）
+- **服务器签名**：服务器用自己的密钥为每个回复签名，签名只对那一次请求有效（RSA-SHA256），应用再用 `PWFLicense.kt` 里的公钥验证签名。代理、通过 hosts 文件的重定向或假服务器，即使拿到了 app secret，也无法让任何人登录应用
 
 ## 运行
 
@@ -52,7 +53,7 @@
    lifecycleScope.launch {
        val result = withContext(Dispatchers.IO) { client.login(key) }
        if (!result.optBoolean("success")) {
-           showError(result.optString("message"))      // for example "This license key does not exist."
+           showError(result.optString("message"))      // for example "This license key does not exist"
            return@launch
        }
        openApp()
@@ -76,6 +77,12 @@
 | `app/src/main/java/com/pwfauth/demo/PWFLicense.kt` | 客户端：与 SDK generator 为 Android 生成的代码相同，只是从 `BuildConfig` 读取密钥 |
 | `app/src/main/java/com/pwfauth/demo/AuthController.kt` | 登录、心跳线程和远程停用，以 Compose 状态的形式提供 |
 | `app/src/main/java/com/pwfauth/demo/ui/` | 登录界面、实时会话界面，以及说明会话结束原因的窗口 |
+
+## 从 1.0 版升级
+
+本示例的 1.0 版（SDK 2.1）不会检查回复是否来自许可证服务器。1.1 版使用 SDK generator 的 Android 文件（SDK 2.2），凡是服务器没有为这一次请求签名的回复，它都会拒绝
+
+如果你的应用里有 SDK 2.1 或更早的 `PWFLicense.kt`（文件第一行写着版本），请从 SDK generator 重新下载 Android 文件。设备 ID 的生成方式没有变，所以密钥和账户会留在原来的手机上
 
 ## 许可
 

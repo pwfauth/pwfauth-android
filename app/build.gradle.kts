@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Which PWF Auth app this demo signs in to: local.properties (PWF_BASE_URL, PWF_APP_SECRET) or env vars of the same name.
+// Which PWF Auth app this demo signs in to: local.properties (PWF_BASE_URL, PWF_APP_SECRET) or env vars of the same name
 val local = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -15,7 +15,7 @@ fun setting(name: String, fallback: String = "") =
     (local.getProperty(name)?.trim()?.ifEmpty { null } ?: System.getenv(name)?.trim()?.ifEmpty { null } ?: fallback).trim()
 val pwfBase = setting("PWF_BASE_URL", "https://pwfauth.com").trimEnd('/')
 val pwfSecret = setting("PWF_APP_SECRET")
-if (pwfSecret.isEmpty()) logger.warn("PWF_APP_SECRET is not set in local.properties: every sign-in will be refused.")
+if (pwfSecret.isEmpty()) logger.warn("PWF_APP_SECRET is not set in local.properties: every sign-in will be refused")
 
 android {
     namespace = "com.pwfauth.demo"
@@ -25,8 +25,8 @@ android {
         applicationId = "com.pwfauth.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         buildConfigField("String", "PWF_BASE_URL", "\"$pwfBase\"")
         buildConfigField("String", "PWF_APP_SECRET", "\"$pwfSecret\"")
@@ -47,7 +47,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the APK installs straight away. Use your own key for Google Play.
+            // Signed with the debug key so the APK installs straight away. Use your own key for Google Play
             signingConfig = signingConfigs.getByName("debug")
         }
     }

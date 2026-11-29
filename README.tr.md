@@ -8,8 +8,9 @@
 - **Giriş**: lisans anahtarıyla veya bir müşteri hesabıyla (kullanıcı adı ve şifre) giriş yapılır
 - **Bir anahtar, bir telefon**: her telefonun, Android kimliğinden ve uygulamanızın paket adından üretilen kendi cihaz kimliği vardır
 - **Canlı oturum**: uygulama her 30 saniyede bir sunucuya bağlanır ve panel telefonu Sessions sayfasında gösterir
-- **Uzaktan durdurma**: panelde bir anahtarı yasaklayın, duraklatın veya süresini bitirin; bir sonraki kontrolde uygulama kapanır ve kullanıcıya nedenini bildirir
-- **Şifreli ve imzalı**: her istek ve yanıt, uygulama gizli anahtarınızla (app secret) şifrelenir ve imzalanır (AES-256 ve HMAC-SHA256)
+- **Uzaktan durdurma**: panelde bir anahtarı yasaklayın, duraklatın veya süresini bitirin; bir sonraki kontrolde uygulama kapanır ve kullanıcıya nedenini bildirir. Art arda üç kontrol gerçek bir yanıt almazsa da kapanır, yani sunucuyu engellemek uygulamayı açık tutmaz
+- **Şifreli**: her istek ve yanıt, uygulama gizli anahtarınızla (app secret) şifrelenir ve imzalanır (AES-256 ve HMAC-SHA256)
+- **Sunucu imzalı**: sunucu her yanıtı yalnızca o istek için kendi anahtarıyla imzalar (RSA-SHA256), uygulama da imzayı `PWFLicense.kt` içindeki açık anahtarla doğrular. Bir proxy, hosts dosyasıyla yapılan bir yönlendirme veya sahte bir sunucu, app secret elinde olsa bile kimseyi uygulamaya sokamaz
 
 ## Çalıştırma
 
@@ -52,7 +53,7 @@
    lifecycleScope.launch {
        val result = withContext(Dispatchers.IO) { client.login(key) }
        if (!result.optBoolean("success")) {
-           showError(result.optString("message"))      // for example "This license key does not exist."
+           showError(result.optString("message"))      // for example "This license key does not exist"
            return@launch
        }
        openApp()
@@ -76,6 +77,12 @@ Android 8.0 (minSdk 26) veya üstü gerekir ve Gradle'a ek bir bağımlılık ek
 | `app/src/main/java/com/pwfauth/demo/PWFLicense.kt` | İstemci: SDK generator'ın Android için ürettiği kodun aynısı, gizli anahtarı `BuildConfig` üzerinden okur |
 | `app/src/main/java/com/pwfauth/demo/AuthController.kt` | Giriş, heartbeat iş parçacığı ve uzaktan durdurma, Compose state olarak |
 | `app/src/main/java/com/pwfauth/demo/ui/` | Giriş ekranı, canlı oturum ekranı ve oturumun neden sona erdiğini gösteren pencere |
+
+## 1.0 sürümünden güncelleme
+
+Bu örneğin 1.0 sürümü (SDK 2.1), yanıtın lisans sunucusundan geldiğini doğrulamıyordu. 1.1 sürümü SDK generator'ın Android dosyasını (SDK 2.2) kullanır; bu dosya, sunucunun tam o istek için imzalamadığı her yanıtı reddeder
+
+Uygulamanızda SDK 2.1 veya daha eski bir `PWFLicense.kt` varsa (dosyanın ilk satırı hangisi olduğunu yazar), Android dosyasını SDK generator'dan yeniden indirin. Cihaz kimliği aynı şekilde üretilir, bu yüzden anahtarlar ve hesaplar aynı telefonlarda kalır
 
 ## Lisans
 

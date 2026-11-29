@@ -31,7 +31,7 @@ data class Ended(val code: String, val message: String)
 
 /**
  * The app's one piece of state: signed out / signed in, and the live heartbeat.
- * Network calls run on Dispatchers.IO; Compose reads the fields below.
+ * Network calls run on Dispatchers.IO; Compose reads the fields below
  */
 class AuthController(context: Context) {
     private val client = PWFLicense(context)
@@ -59,11 +59,12 @@ class AuthController(context: Context) {
             val r = try {
                 withContext(Dispatchers.IO) { call() }
             } catch (e: Exception) {
-                JSONObject().put("success", false).put("message", e.message ?: "Cannot reach the license server.")
+                // no reply, or one the server did not sign (PWFSecurityError): never a sign-in
+                JSONObject().put("success", false).put("message", e.message ?: "Cannot reach the license server")
             }
             busy = false
             if (!r.optBoolean("success", false)) {
-                error = r.optString("message", "").ifEmpty { "Sign-in was refused." }
+                error = r.optString("message", "").ifEmpty { "Sign-in was refused" }.withoutFinalStop()
                 return@launch
             }
             val u = r.optJSONObject("user") ?: JSONObject()
@@ -93,7 +94,7 @@ class AuthController(context: Context) {
         beatThread = Thread({
             client.runHeartbeat(
                 onBeat = { scope.launch { lastBeat = System.currentTimeMillis(); beats++ } },
-                onRevoked = { code, message -> scope.launch { finish(Ended(code, message)) } },
+                onRevoked = { code, message -> scope.launch { finish(Ended(code, message.withoutFinalStop())) } },
             )
         }, "pwfauth-heartbeat").apply { isDaemon = true; start() }
     }
@@ -114,4 +115,7 @@ class AuthController(context: Context) {
 
     fun dismissEnded() { ended = null }
     fun clearError() { error = null }
+
+    // The server's texts end with a full stop ("This license key does not exist."): the app shows them without it
+    private fun String.withoutFinalStop() = if (endsWith(".") && !endsWith("..")) dropLast(1) else this
 }

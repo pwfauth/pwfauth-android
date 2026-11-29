@@ -8,8 +8,9 @@ A small Android app protected by [PWF Auth](https://pwfauth.com): licence keys, 
 - **Sign in** with a licence key or a customer account (username and password)
 - **One key, one phone**: each phone has its own device ID, made from Android's ID and your app's package
 - **Live session**: the app checks in every 30 seconds, and the panel shows the phone in Sessions
-- **Kill switch**: ban, pause or expire a key in the panel, and the next check-in closes the app and tells the user why
-- **Encrypted and signed**: every request and reply is sealed with your app secret (AES-256 and HMAC-SHA256)
+- **Kill switch**: ban, pause or expire a key in the panel, and the next check-in closes the app and tells the user why. Three check-ins in a row without a real answer close it too, so blocking the server does not keep the app open
+- **Encrypted**: every request and reply is sealed with your app secret (AES-256 and HMAC-SHA256)
+- **Signed by the server**: the server signs each reply for that one request with its own key (RSA-SHA256), and the app checks the signature with the public key inside `PWFLicense.kt`. A proxy, a hosts-file redirect or a fake server cannot sign anyone in, even with the app secret
 
 ## Run it
 
@@ -52,7 +53,7 @@ A small Android app protected by [PWF Auth](https://pwfauth.com): licence keys, 
    lifecycleScope.launch {
        val result = withContext(Dispatchers.IO) { client.login(key) }
        if (!result.optBoolean("success")) {
-           showError(result.optString("message"))      // for example "This license key does not exist."
+           showError(result.optString("message"))      // for example "This license key does not exist"
            return@launch
        }
        openApp()
@@ -76,6 +77,12 @@ It needs Android 8.0 (minSdk 26) or newer and nothing extra in Gradle: `org.json
 | `app/src/main/java/com/pwfauth/demo/PWFLicense.kt` | The client: the same code the SDK generator writes for Android, reading the secret from `BuildConfig` |
 | `app/src/main/java/com/pwfauth/demo/AuthController.kt` | Sign-in, the heartbeat thread and the kill switch, as Compose state |
 | `app/src/main/java/com/pwfauth/demo/ui/` | The sign-in screen, the live session screen and the window that says why a session ended |
+
+## Updating from version 1.0
+
+Version 1.0 of this demo (SDK 2.1) did not check that a reply came from the license server. Version 1.1 uses the SDK generator's Android file (SDK 2.2), which refuses every reply the server did not sign for that very request
+
+If your app has a `PWFLicense.kt` from SDK 2.1 or older (the first line of the file says which), download the Android file again from the SDK generator. The device ID is made the same way, so keys and accounts stay on the same phones
 
 ## License
 
