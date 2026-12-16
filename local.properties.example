@@ -1,6 +1,3 @@
-# Copy this file to local.properties (it is never committed)
-sdk.dir=C:/Android/sdk
-
-# Panel → Applications → your app → App secret
-PWF_APP_SECRET=your-app-secret
-PWF_BASE_URL=https://pwfauth.com
+# Keep the sdk.dir line Android Studio created on your machine.
+# Optional. Leave blank to enter your test app secret on the phone.
+PWF_APP_SECRET=

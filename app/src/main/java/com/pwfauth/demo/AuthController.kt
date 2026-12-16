@@ -1,121 +1,223 @@
 package com.pwfauth.demo
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import android.net.Uri
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
 import org.json.JSONObject
+import java.io.IOException
+import java.net.SocketTimeoutException
 
-/** What the home screen shows about the signed-in key or account. */
-data class SessionInfo(
-    val byAccount: Boolean,
-    val who: String,            // the key, or the username
-    val keyType: String,
-    val duration: Int,          // with keyType: 30 + "days"
-    val activatedAt: String,
-    val expiresAt: String,      // "" = never
-    val daysRemaining: Int?,
-    val appName: String,
-    val appMessage: String,
-    val sessionId: String,
-    val signedInAt: Long,
-)
-
-/** Why the session ended, from the heartbeat's kill switch (or the user's own sign-out: null). */
 data class Ended(val code: String, val message: String)
 
-/**
- * The app's one piece of state: signed out / signed in, and the live heartbeat.
- * Network calls run on Dispatchers.IO; Compose reads the fields below
- */
 class AuthController(context: Context) {
-    private val client = PWFLicense(context)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var client: PWFLicense? = null
     private var beatThread: Thread? = null
-
-    val hwid: String = client.getHWID()
-
+    private var pending: ByteArray? = null
+    private var generation = 0L
+    var pickerReady by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
+    var notice by mutableStateOf<String?>(null); private set
     var session by mutableStateOf<SessionInfo?>(null); private set
-    var lastBeat by mutableStateOf(0L); private set
-    var beats by mutableStateOf(0); private set
+    var lastBeat by mutableLongStateOf(0L); private set
+    var beats by mutableIntStateOf(0); private set
     var ended by mutableStateOf<Ended?>(null); private set
+    var extras by mutableStateOf<List<Addon>>(emptyList()); private set
+    var canMove by mutableStateOf(false); private set
 
-    fun loginKey(key: String) = signIn(false) { client.login(key.trim()) }
+    fun clearError() { error = null; notice = null; canMove = false }
+    fun dismissEnded() { ended = null }
 
-    fun loginAccount(user: String, pass: String) = signIn(true) { client.loginAccount(user.trim(), pass) }
+    private fun failure(e: Exception) = when (e) {
+        is PWFSecurityError, is SecurityException -> "Could not verify the reply or file. Operation stopped."
+        is SocketTimeoutException -> "The request timed out. Check its status before trying again."
+        is IOException -> "Unable to reach PWF Auth. Check your connection."
+        else -> "Could not complete the request. Check the app settings."
+    }
 
-    private fun signIn(byAccount: Boolean, call: () -> JSONObject) {
-        if (busy) return
+    private fun beforeSignIn(
+        secret: String, account: String? = null, done: String? = null,
+        operation: (PWFLicense) -> JSONObject,
+    ) {
+        if (busy || session != null) return
+        clearError()
+        if (!validSecret(secret)) { error = "Enter the 64 hexadecimal characters from App settings."; return }
         busy = true
-        error = null
         scope.launch {
-            val r = try {
-                withContext(Dispatchers.IO) { call() }
+            try {
+                val owner = PWFLicense(PWFLicense.androidHwid(app), secret)
+                val r = withContext(Dispatchers.IO) { operation(owner) }
+                if (!r.optBoolean("success")) {
+                    val code = r.optString("error_code")
+                    error = reason(code)
+                    canMove = account == null && done == null && code in setOf("HWID_MISMATCH", "DEVICE_LIMIT")
+                } else if (done != null) {
+                    notice = done
+                } else {
+                    val info = sessionInfo(r, account)
+                    check(!owner.sessionId.isNullOrBlank())
+                    client = owner
+                    session = info
+                    extras = addons(r)
+                    lastBeat = info.signedInAt
+                    beats = 0
+                    startHeartbeat(owner)
+                }
             } catch (e: Exception) {
-                // no reply, or one the server did not sign (PWFSecurityError): never a sign-in
-                JSONObject().put("success", false).put("message", e.message ?: "Cannot reach the license server")
-            }
-            busy = false
-            if (!r.optBoolean("success", false)) {
-                error = r.optString("message", "").ifEmpty { "Sign-in was refused" }.withoutFinalStop()
-                return@launch
-            }
-            val u = r.optJSONObject("user") ?: JSONObject()
-            val app = r.optJSONObject("app") ?: JSONObject()
-            session = SessionInfo(
-                byAccount = byAccount,
-                who = if (byAccount) u.optString("username") else u.optString("license_key"),
-                keyType = u.optString("key_type"),
-                duration = u.optInt("duration", 0),
-                activatedAt = u.optString("activated_at"),
-                expiresAt = u.optString("expires_at").takeUnless { it == "null" }.orEmpty(),
-                daysRemaining = if (u.isNull("days_remaining")) null else u.optInt("days_remaining"),
-                appName = app.optString("name"),
-                appMessage = app.optString("message"),
-                sessionId = r.optString("session_id"),
-                signedInAt = System.currentTimeMillis(),
-            )
-            lastBeat = System.currentTimeMillis()
-            beats = 0
-            startHeartbeat()
+                error = failure(e)
+            } finally { busy = false }
         }
     }
 
-    // the kill switch: a ban, pause, expiry, HWID reset or ended session in the panel reaches the phone here
-    private fun startHeartbeat() {
-        beatThread?.interrupt()
+    fun loginKey(secret: String, key: String) = beforeSignIn(secret) { it.login(key.trim()) }
+    fun loginAccount(secret: String, user: String, pass: String) =
+        beforeSignIn(secret, user.trim()) { it.loginAccount(user.trim(), pass) }
+
+    fun register(secret: String, user: String, pass: String, email: String) =
+        beforeSignIn(secret, done = "Account created. Sign in with your username and password.") {
+            it.registerAccount(user.trim(), pass, email.trim())
+        }
+
+    fun trial(secret: String) = beforeSignIn(secret) { owner ->
+        val trial = owner.createTrial()
+        if (!trial.optBoolean("success")) trial else {
+            val key = trial.opt("trial_key") as? String
+            if (key.isNullOrBlank()) throw PWFSecurityError("Missing trial key")
+            owner.login(key)
+        }
+    }
+
+    fun move(secret: String, key: String) = beforeSignIn(secret, done = "Devices unlinked. Sign in to link this phone.") {
+        it.moveLicense(key.trim())
+    }
+
+    private fun startHeartbeat(owner: PWFLicense) {
         beatThread = Thread({
-            client.runHeartbeat(
-                onBeat = { scope.launch { lastBeat = System.currentTimeMillis(); beats++ } },
-                onRevoked = { code, message -> scope.launch { finish(Ended(code, message.withoutFinalStop())) } },
+            owner.runHeartbeat(
+                onBeat = { reply -> scope.launch {
+                    if (client === owner && owner.sessionId != null) {
+                        lastBeat = System.currentTimeMillis()
+                        beats++
+                        if (reply.has("addons")) extras = addons(reply)
+                    }
+                } },
+                onRevoked = { code, _ -> scope.launch {
+                    if (client === owner) finish(Ended(code, reason(code)))
+                } },
             )
         }, "pwfauth-heartbeat").apply { isDaemon = true; start() }
     }
 
-    fun logout() {
-        beatThread?.interrupt()
+    private fun request(operation: (PWFLicense) -> JSONObject, success: (JSONObject) -> Unit) {
+        val owner = client ?: return
+        if (busy || pending != null || owner.sessionId == null) return
+        clearError()
+        busy = true
         scope.launch {
-            try { withContext(Dispatchers.IO) { client.logout() } } catch (_: Exception) { /* signed out here anyway */ }
-            finish(null)
+            try {
+                val r = withContext(Dispatchers.IO) { operation(owner) }
+                if (client !== owner || owner.sessionId == null) return@launch
+                if (r.opt("success") == true) success(r) else {
+                    val code = r.optString("error_code")
+                    if (endsSession(code)) finish(Ended(code, reason(code))) else error = reason(code)
+                }
+            } catch (e: Exception) {
+                if (client === owner) error = failure(e)
+            } finally {
+                if (client === owner) busy = false
+            }
         }
     }
 
+    fun refresh() = request({ it.getAddons() }) { extras = addons(it); notice = "Add-ons updated." }
+    fun redeem(key: String) = request({ it.redeemAddon(key.trim()) }) {
+        extras = addons(it)
+        notice = "Add-on redeemed."
+    }
+
+    fun checkUpdate() = request({ it.checkUpdate(BuildConfig.VERSION_NAME) }) {
+        val version = it.optJSONObject("update")?.optString("version").orEmpty().ifEmpty { it.optString("version") }
+        notice = when {
+            !it.optBoolean("update_available") -> "Version ${BuildConfig.VERSION_NAME} is up to date."
+            version.isBlank() -> "An update is available. Open the customer portal."
+            else -> "Version $version is available. Open the customer portal to download it."
+        }
+    }
+
+    fun changePassword(old: String, new: String) {
+        val username = session?.username ?: return
+        request({ it.changeAccountPassword(username, old, new) }) {
+            logout()
+            notice = "Password changed. Sign in with your new password."
+        }
+    }
+
+    fun download(name: String) {
+        var verified: ByteArray? = null
+        request({ owner ->
+            owner.resource(name.trim()).also { if (it.opt("success") == true) verified = verifiedBytes(it) }
+        }) {
+            pending = checkNotNull(verified)
+            pickerReady = true
+        }
+    }
+
+    fun openPicker(): Long {
+        pickerReady = false
+        return generation
+    }
+
+    fun saveFile(ticket: Long, uri: Uri?) {
+        if (ticket != generation) return
+        val owner = client ?: return
+        val bytes = pending ?: return
+        pending = null
+        if (uri == null || uri.scheme != "content" || owner.sessionId == null) {
+            bytes.fill(0)
+            notice = "Save cancelled."
+            return
+        }
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    check(owner.sessionId != null)
+                    checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).use { out ->
+                        check(owner.sessionId != null)
+                        out.write(bytes)
+                    }
+                }
+                if (client === owner) notice = "Verified file saved."
+            } catch (_: Exception) {
+                if (client === owner) error = "Could not save the file. Check the destination and free space."
+            } finally {
+                bytes.fill(0)
+                if (client === owner) busy = false
+            }
+        }
+    }
+
+    fun logout() {
+        val owner = client ?: return
+        finish(null)
+        scope.launch(Dispatchers.IO) { runCatching { owner.logout() } }
+    }
+
     private fun finish(why: Ended?) {
+        generation++
+        client = null
+        beatThread?.interrupt()
         beatThread = null
+        pending?.fill(0)
+        pending = null
+        pickerReady = false
+        busy = false
+        clearError()
+        extras = emptyList()
         session = null
         ended = why
     }
-
-    fun dismissEnded() { ended = null }
-    fun clearError() { error = null }
-
-    // The server's texts end with a full stop ("This license key does not exist."): the app shows them without it
-    private fun String.withoutFinalStop() = if (endsWith(".") && !endsWith("..")) dropLast(1) else this
 }

@@ -1,89 +1,49 @@
-<p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.ar.md">العربية</a></p>
-<p align="center">Video tutorials: <a href="https://www.youtube.com/@pwfauth">youtube.com/@pwfauth</a></p>
+**English** · [العربية](README.ar.md) · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
 # PWF Auth for Android
 
-A small Android app protected by [PWF Auth](https://pwfauth.com): licence keys, customer accounts and the kill switch, in Kotlin and Jetpack Compose
+This Kotlin and Jetpack Compose sample shows how to sign a customer in with a license key or account, keep the session active and close it when the server withdraws access.
 
-- **Sign in** with a licence key or a customer account (username and password)
-- **One key, one phone**: each phone has its own device ID, made from Android's ID and your app's package
-- **Live session**: the app checks in every 30 seconds, and the panel shows the phone in Sessions
-- **Kill switch**: ban, pause or expire a key in the panel, and the next check-in closes the app and tells the user why. Three check-ins in a row without a real answer close it too, so blocking the server does not keep the app open
-- **Encrypted**: every request and reply is sealed with your app secret (AES-256 and HMAC-SHA256)
-- **Signed by the server**: the server signs each reply for that one request, its query string and headers included, with its own key (RSA-SHA256), and the app checks the signature with the public key inside `PWFLicense.kt`. A proxy, a hosts-file redirect or a fake server cannot sign anyone in, even with the app secret
+[v1.3.0](https://github.com/pwfauth/pwfauth-android/releases/tag/v1.3.0) · [Migration and signing](MIGRATION.md) · [Customer portal](https://pwfauth.com/customer) · [Video guide](https://youtu.be/9el-Mx-jdGo)
 
-## Run it
+<p align="center">
+  <img src="docs/login.png" width="36%" alt="PWF Auth · Sign in">
+  <img src="docs/overview.png" width="36%" alt="PWF Auth · Android 16 emulator. The overview uses fictional data.">
+</p>
 
-1. Create an application in your panel at [pwfauth.com](https://pwfauth.com) (Applications → New application), then generate a few keys in Licences
-2. Clone this repository
+Android 16 emulator. The overview uses fictional data.
 
-   ```bash
-   git clone https://github.com/pwfauth/pwfauth-android
-   ```
+## Run the sample
 
-3. Copy `local.properties.example` to `local.properties` and put your app secret in it (Applications → your app → App secret)
+Install JDK 21 and Android SDK Platform 36. Open this folder in Android Studio and run the app on Android 8.0 or later, or use the Gradle wrapper.
 
-   ```properties
-   PWF_APP_SECRET=your-app-secret
-   ```
+```sh
+git clone https://github.com/pwfauth/pwfauth-android.git
+cd pwfauth-android
+./gradlew :app:installDebug
+```
 
-4. Open the folder in Android Studio and run it, or from a terminal
+Windows PowerShell · `.\gradlew.bat :app:installDebug`
 
-   ```bash
-   ./gradlew installDebug
-   ```
+For a first run, leave `PWF_APP_SECRET` unset. Enter the 64 hexadecimal characters from your test app’s **App settings** on the phone. Sign in with a test key or an account from that app. A successful sign-in can link the device.
 
-`local.properties` is in `.gitignore`, so your secret never lands in Git. It still ends up inside the APK, as in every client: turn on code shrinking (R8) for your release build, as `app/build.gradle.kts` already does
+## What to try
 
-## Use it in your own app
+1. Choose **Account** to register or sign in. Changing a password signs the account out on all devices. A free trial uses this device’s trial allowance if enabled.
+2. Copy the eight-digit **Support ID** when available. Keep your key and password private. Use **Customer portal** for device and license details.
+3. If the device limit is reached, **Move license to this phone** asks before unlinking every device. A cooldown may apply. Sign in again to link this phone.
+4. Refresh **Add-ons** or redeem a test add-on key. Under **Protected files**, enter the resource name. The app verifies the signed response and SHA-256 before opening Android’s file picker. It never runs the file.
+5. **Check for updates** compares the sample version with the stable channel of your configured app. If the server requires a new client, the current session ends and the user sees an update prompt.
 
-1. In your panel, open **SDK generator**, pick your app and the **Android** tab, and download `PWFLicense.kt`
-2. Put it in your app module, for example `app/src/main/java/com/pwfauth/sdk/PWFLicense.kt`
-3. Add the internet permission to `AndroidManifest.xml`
+## Tests and integration
 
-   ```xml
-   <uses-permission android:name="android.permission.INTERNET" />
-   ```
+The first command runs local tests and builds an unsigned release. The second runs Compose tests on a connected emulator or test phone. The tests use fixtures. No customer credentials are needed.
 
-4. Sign in off the main thread, then start the heartbeat
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+./gradlew :app:connectedDebugAndroidTest
+```
 
-   ```kotlin
-   val client = PWFLicense(context)
+[PWFLicense.kt](app/src/main/java/com/pwfauth/demo/PWFLicense.kt) · [AuthController.kt](app/src/main/java/com/pwfauth/demo/AuthController.kt) · [Session.kt](app/src/main/java/com/pwfauth/demo/Session.kt) · [ui](app/src/main/java/com/pwfauth/demo/ui)
 
-   lifecycleScope.launch {
-       val result = withContext(Dispatchers.IO) { client.login(key) }
-       if (!result.optBoolean("success")) {
-           showError(result.optString("message"))      // for example "This license key does not exist"
-           return@launch
-       }
-       openApp()
-       thread {
-           client.runHeartbeat { code, message ->
-               // BANNED, PAUSED, EXPIRED, HWID_RESET, SESSION_REVOKED, NETWORK_LOST …
-               runOnUiThread { closeApp(code, message) }
-           }
-       }
-   }
-   ```
-
-Customer accounts work the same way: `client.loginAccount(username, password)`, then the same heartbeat
-
-It needs Android 8.0 (minSdk 26) or newer and nothing extra in Gradle: `org.json` and `HttpURLConnection` are part of Android
-
-## What is in here
-
-| Path | What it is |
-| --- | --- |
-| `app/src/main/java/com/pwfauth/demo/PWFLicense.kt` | The client: the same code the SDK generator writes for Android, reading the secret from `BuildConfig` |
-| `app/src/main/java/com/pwfauth/demo/AuthController.kt` | Sign-in, the heartbeat thread and the kill switch, as Compose state |
-| `app/src/main/java/com/pwfauth/demo/ui/` | The sign-in screen, the live session screen and the window that says why a session ended |
-
-## Updating from an older version
-
-Version 1.0 of this demo (SDK 2.1) did not check that a reply came from the license server. Version 1.1 (SDK 2.2) refuses every reply the server did not sign for that very request. Version 1.2 uses the SDK generator's Android file of SDK 2.3, which asks for the second version of signed replies: it also covers the query string, the `Authorization` header and the app secret of the request
-
-If your app has a `PWFLicense.kt` from SDK 2.2 or older (the first line of the file says which), download the Android file again from the SDK generator. The device ID is made the same way, so keys and accounts stay on the same phones
-
-## License
-
-MIT, see [LICENSE](LICENSE)
+[PWF Auth](https://pwfauth.com/) · [YouTube](https://www.youtube.com/@pwfauth) · [MIT](LICENSE)

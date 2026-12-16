@@ -26,8 +26,8 @@ object Pwf {
     val line = Color(0xFF1F1F1F)
     val line2 = Color(0xFF2B2B2B)
     val text = Color(0xFFEDEDED)
-    val mute = Color(0xFF8C8C8C)
-    val mute2 = Color(0xFF636363)
+    val mute = Color(0xFFA8A8A8)
+    val mute2 = Color(0xFF999999)
     val mint = Color(0xFF3CCF91)
     val red = Color(0xFFF05252)
     val amber = Color(0xFFF5A524)
@@ -57,7 +57,7 @@ fun PwfTheme(content: @Composable () -> Unit) {
 
 /** The PWF Auth mark: a white disc with the keyhole cut out (the site's #mark symbol, 32×32). */
 @Composable
-fun PwfMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
+fun PwfMark(modifier: Modifier = Modifier, size: Dp = 40.dp) {
     Canvas(modifier.size(size)) {
         scale(this.size.width / 32f, pivot = Offset.Zero) {
             drawCircle(Color.White, radius = 16f, center = Offset(16f, 16f))

@@ -1,13 +1,10 @@
-// PWF Auth SDK v2.3 · Kotlin for Android
-// The SDK generator's Android file (panel → SDK generator → Android): the same code, with
-//   - the package com.pwfauth.demo instead of com.pwfauth.sdk
-//   - the server and the app secret from local.properties through BuildConfig (app/build.gradle.kts)
-// Requires minSdk 26 (java.util.Base64) and <uses-permission android:name="android.permission.INTERNET"/>
-// Every call blocks: call it from a background thread or Dispatchers.IO, never from the main (UI) thread
+// Android sample based on PWF Auth SDK generator 2.3. Keep the V2 verifier when updating.
+// API 26+. All HTTP operations are blocking. Call from Dispatchers.IO.
 package com.pwfauth.demo
 
 import android.annotation.SuppressLint
 import android.content.Context
+import androidx.core.content.edit
 import android.provider.Settings
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -79,17 +76,25 @@ class CryptoEnvelope(appSecret: String) {
  * On a phone: val client = PWFLicense(context) (any Context; the application context is kept).
  * The String constructor takes your own device id instead (tests, or an id your app already has)
  */
-class PWFLicense(private val hwid: String) {
+class PWFLicense(private val hwid: String, private val appSecret: String = BuildConfig.PWF_APP_SECRET) {
+    init { require(validSecret(appSecret)) { "Enter a 64-character hexadecimal app secret." } }
     constructor(context: Context) : this(androidHwid(context))
 
-    private var baseUrl = BASE_URL
-    private val appSecret = APP_SECRET
+    @Volatile private var baseUrl = BASE_URL
     private val crypto = CryptoEnvelope(appSecret)
     @Volatile var sessionId: String? = null
         private set
-    var licenseKey: String? = null
+    @Volatile var licenseKey: String? = null
         private set
-    private var heartbeatInterval = 30 // seconds; overwritten from the login response
+    var heartbeatInterval = 30
+        private set
+
+    private fun begin(result: JSONObject, key: String?) {
+        val id = requiredSession(result)
+        heartbeatInterval = result.optInt("heartbeat_interval", 30).coerceIn(5, 3600)
+        licenseKey = key
+        sessionId = id
+    }
 
     // This phone's id, as sent to the license server (see androidHwid below)
     fun getHWID(): String = hwid
@@ -141,6 +146,7 @@ class PWFLicense(private val hwid: String) {
         val c = url.openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
+            c.setRequestProperty("Accept-Encoding", "identity")
             c.connectTimeout = 15_000
             c.readTimeout = 15_000
             c.useCaches = false
@@ -151,11 +157,14 @@ class PWFLicense(private val hwid: String) {
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
             if (body != null) {
                 c.doOutput = true
-                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val payload = body.toByteArray(Charsets.UTF_8)
+                c.setFixedLengthStreamingMode(payload.size)
+                c.outputStream.use { it.write(payload) }
             }
             val status = c.responseCode
             val stream = if (status >= 400) c.errorStream else c.inputStream
-            val reply = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val limit = if (endpoint == "/api/auth/resource.php") 24 * 1024 * 1024 else 2 * 1024 * 1024
+            val reply = stream?.use { readBounded(it, limit) } ?: ByteArray(0)
             val sig = c.getHeaderField("X-PWF-Signature").orEmpty()
             if (sig.isEmpty()) throw PWFSecurityError("The license server's reply is not signed, so it cannot be trusted")
             // PWF-REPLY-V2 also binds the query string, the Authorization header and the app secret this request carried
@@ -172,24 +181,23 @@ class PWFLicense(private val hwid: String) {
         }
     }
 
-    // Send once more when the connection drops before any reply: a connection that sat idle
-    // can be closed on the way ("Connection reset"). A reply, even an error reply, is never
-    // sent twice, and neither is a timeout
+    // Retry a POST only when DNS or connection setup failed before any write.
+    // Once a request might have reached the server, replaying it could consume a second key.
+    private fun canRetry(method: String, e: IOException) =
+        e !is SocketTimeoutException && (method == "GET" || e is java.net.UnknownHostException || e is java.net.ConnectException)
+
     private fun sendWithRetry(method: String, endpoint: String, body: String?, headers: Map<String, String>): Reply {
         try {
             return send(method, endpoint, body, headers)
-        } catch (e: SocketTimeoutException) {
-            throw e
         } catch (e: IOException) {
+            if (!canRetry(method, e)) throw e
             Thread.sleep(300)
         }
         try {
             return send(method, endpoint, body, headers)
-        } catch (e: SocketTimeoutException) {
-            throw e
         } catch (e: IOException) {
             // Still no reply: the name may be blocked on this network. Same server, second name
-            if (baseUrl != BASE_URL || BACKUP_URL.isEmpty()) throw e
+            if (baseUrl != BASE_URL || !canRetry(method, e)) throw e
             baseUrl = BACKUP_URL
             return send(method, endpoint, body, headers)
         }
@@ -207,9 +215,7 @@ class PWFLicense(private val hwid: String) {
             .put("license_key", licenseKey)
             .put("hwid", getHWID()))
         if (result.optBoolean("success", false)) {
-            sessionId = result.optString("session_id", null)
-            this.licenseKey = licenseKey
-            heartbeatInterval = result.optInt("heartbeat_interval", 30)
+            begin(result, licenseKey)
         }
         return result
     }
@@ -239,18 +245,17 @@ class PWFLicense(private val hwid: String) {
     // resets the other. The server drops the session anyway, so firewalling or faking this
     // domain must not leave a working app
     fun runHeartbeat(onBeat: ((JSONObject) -> Unit)? = null, onRevoked: (code: String, message: String) -> Unit) {
-        val kill = setOf("BANNED", "PAUSED", "EXPIRED", "HWID_RESET", "MAINTENANCE",
-            "SESSION_REVOKED", "SESSION_EXPIRED", "SESSION_MISMATCH")
+        val owner = sessionId ?: return
         var failures = 0
         var rateLimited = 0
-        while (sessionId != null) {
+        while (sessionId == owner) {
             try {
                 Thread.sleep(heartbeatInterval * 1000L)
             } catch (e: InterruptedException) {
                 return
             }
             val r = try { heartbeat() } catch (e: Exception) { null }   // no reply, or one the server did not sign
-            if (sessionId == null) return                                // logged out meanwhile
+            if (sessionId != owner) return
             if (r != null && r.optBoolean("success", false)) {
                 failures = 0
                 rateLimited = 0
@@ -258,8 +263,9 @@ class PWFLicense(private val hwid: String) {
                 continue
             }
             val code = r?.optString("error_code", "") ?: ""
-            if (code in kill) {
-                sessionId = null                                         // session is dead server-side
+            if (endsSession(code)) {
+                sessionId = null
+                licenseKey = null
                 onRevoked(code, r?.optString("message", "") ?: "")
                 return
             }
@@ -269,7 +275,8 @@ class PWFLicense(private val hwid: String) {
                 continue                                                 // transient — retry next tick
             }
             sessionId = null
-            onRevoked("NETWORK_LOST", "Cannot reach the license server. Please check your connection and sign in again")
+            licenseKey = null
+            onRevoked(if (code == "CLOCK_SKEW") code else "NETWORK_LOST", "Cannot reach the license server. Please check your connection and sign in again")
             return
         }
     }
@@ -304,7 +311,7 @@ class PWFLicense(private val hwid: String) {
 
     // Ask for a newer build on the stable channel. Returns update_available + version/sha256/download_url
     fun checkUpdate(currentVersion: String): JSONObject {
-        return post("/api/update/check.php", JSONObject().put("v", currentVersion).put("channel", "stable").put("hwid", getHWID()).put("license_key", licenseKey))
+        return post("/api/update/check.php", JSONObject().put("v", currentVersion).put("channel", "stable").put("hwid", getHWID()).put("license_key", licenseKey.orEmpty()))
     }
 
     // Count a click on one of the app's social links (feeds the panel engagement stats)
@@ -314,12 +321,12 @@ class PWFLicense(private val hwid: String) {
 
     // Add an add-on key on the signed-in session: the add-on is theirs at once. Returns addon + addons (ADDON_KEY_NOT_FOUND / ADDON_KEY_USED / ADDON_UNAVAILABLE)
     fun redeemAddon(addonKey: String): JSONObject {
-        return post("/api/auth/redeem-addon.php", JSONObject().put("session_id", sessionId).put("addon_key", addonKey))
+        return post("/api/auth/redeem-addon.php", JSONObject().put("session_id", checkNotNull(sessionId)).put("addon_key", addonKey))
     }
 
     // The add-ons the signed-in customer has: addons[] with code, name, expires_at. Sign-in and every heartbeat send them too
     fun getAddons(): JSONObject {
-        return post("/api/auth/addons.php", JSONObject().put("session_id", sessionId))
+        return post("/api/auth/addons.php", JSONObject().put("session_id", checkNotNull(sessionId)))
     }
 
     // Mint a free trial key for this device. Off unless the owner enabled trials (else TRIAL_DISABLED / TRIAL_USED / TRIAL_LIMIT)
@@ -327,7 +334,18 @@ class PWFLicense(private val hwid: String) {
         return postPlain("/api/auth/trial.php", JSONObject().put("hwid", getHWID()))
     }
 
+    fun moveLicense(key: String): JSONObject {
+        check(sessionId == null)
+        require(key.isNotBlank())
+        return postPlain("/api/customer/reset-hwid.php",
+            JSONObject().put("key", key.trim()).put("reason", "Android device move"))
+    }
+
+    fun resource(name: String): JSONObject =
+        post("/api/auth/resource.php", JSONObject().put("session_id", checkNotNull(sessionId)).put("name", name))
+
     // Queue an HWID-reset request for admin review (the reply is deliberately identical whether or not the key exists)
+    @Deprecated("Use moveLicense for self-service or open the customer portal for review.")
     fun requestHwidReset(reason: String): JSONObject {
         return postPlain("/api/auth/request-hwid-reset.php", JSONObject().put("license_key", licenseKey).put("reason", reason))
     }
@@ -341,9 +359,7 @@ class PWFLicense(private val hwid: String) {
     fun loginAccount(username: String, password: String): JSONObject {
         val result = postPlain("/api/auth/account-login.php", JSONObject().put("username", username).put("password", password).put("hwid", getHWID()))
         if (result.optBoolean("success", false)) {
-            sessionId = result.optString("session_id", null)
-            licenseKey = if (result.has("license_key")) result.optString("license_key", null) else null
-            heartbeatInterval = result.optInt("heartbeat_interval", 30)
+            begin(result, (result.opt("license_key") as? String)?.takeIf { it.isNotBlank() })
         }
         return result
     }
@@ -355,18 +371,18 @@ class PWFLicense(private val hwid: String) {
 
     fun logout(): JSONObject? {
         val sid = sessionId ?: return null
-        sessionId = null                                     // stops runHeartbeat at its next tick
+        val key = licenseKey
+        sessionId = null
+        licenseKey = null
         return post("/api/auth/logout.php", JSONObject()
             .put("session_id", sid)
-            .put("license_key", licenseKey))
+            .put("license_key", key))
     }
 
     companion object {
         private const val MAX_HEARTBEAT_FAILURES = 3
         private const val MAX_RATE_LIMITED_BEATS = 10
-        // The generated file has your app's values here; this project reads them from local.properties (BuildConfig)
-        private val BASE_URL = BuildConfig.PWF_BASE_URL
-        private val APP_SECRET = BuildConfig.PWF_APP_SECRET
+        private const val BASE_URL = "https://pwfauth.com"
         // The license server signs every reply with the private half of this key (PWF-REPLY-V2),
         // here as its X.509 SubjectPublicKeyInfo in base64. A reply without a valid signature for
         // this very request never counts, so a proxy, a hosts-file redirect or a fake server
@@ -374,7 +390,7 @@ class PWFLicense(private val hwid: String) {
         private const val SERVER_PUBLIC_KEY = "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArJgpZLCvg6z08gEFN4l/x0FiSYQTsuff7bpb5BHFl7/263J0GOk4YCyt+kXftiURGN4J96KZ4ktAV2tgbu5pD0LrUa97YLOOkDYIepzbYeSgL8CMQIiDkP86XEp/q2wC7y8weqyRV4fUV8SFNZ3MgzwRI+aJxYyJGsPheK7Olq2HD5Dx+idjAz8PEbxLWqbNHnS2PdiZ34jC8darQqKIEW65oBeE6ihulLLDqn1miV8tiEjorROyaCE3oScHzyHB7ZPH2YWcW7vYjgk9ED93zy3/DrAwyfyWfK2jvb231OFI5+OWKR7XsErlOm3xgAwUkcN3kLxi5/tIbkq3bFOmOJEr0hWO/nmUmlyCnBA400xjwEUajXmwILugv5QlLkhKtK31upMTTA9XEloerHyCN4NUGx3+4NqNP07cFkTcH1PpinFRp/iVHLX6M2Zabd+V0rynn2X9STtWmRrKPMMBAGV+hS8RMg4oliIqmf8FKooQ3HGaL7EoV4n0wgzXG4v9AgMBAAE="
         // The same license server under a second name, used when the first gives no reply at all
         // (some networks block it: Etisalat in the UAE). The client stays on it once used
-        private val BACKUP_URL = if (BASE_URL == "https://pwfauth.com") "https://pwfauth.net" else ""
+        private const val BACKUP_URL = "https://pwfauth.net"
 
         /**
          * This phone's id: ANDROID_ID, hashed with your app's package so the raw id never leaves the phone.
@@ -388,7 +404,8 @@ class PWFLicense(private val hwid: String) {
             if (id.isNullOrBlank() || id == "9774d56d682e549c") {   // the id some old emulators share
                 val prefs = app.getSharedPreferences("pwfauth", Context.MODE_PRIVATE)
                 id = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
-                    prefs.edit().putString("device_id", it).apply()
+                    val generated = it
+                    prefs.edit { putString("device_id", generated) }
                 }
             }
             val hash = CryptoEnvelope.sha256("pwfauth:" + id + ":" + app.packageName).joinToString("") { "%02x".format(it) }
@@ -396,21 +413,3 @@ class PWFLicense(private val hwid: String) {
         }
     }
 }
-
-// Usage (an Activity or ViewModel with kotlinx-coroutines; any background thread works too):
-//   val client = PWFLicense(context)
-//   lifecycleScope.launch {
-//       val result = withContext(Dispatchers.IO) { client.login("YOUR-LICENSE-KEY") }
-//       if (!result.optBoolean("success")) {
-//           showError(result.optString("message"))             // e.g. "This license key does not exist"
-//           return@launch
-//       }
-//       // Keep the session alive AND obey the admin kill switch (loops until revoked):
-//       Thread {
-//           client.runHeartbeat { code, message ->
-//               // code in {BANNED, PAUSED, EXPIRED, HWID_RESET, MAINTENANCE,
-//               //          SESSION_REVOKED, SESSION_EXPIRED, SESSION_MISMATCH, NETWORK_LOST}
-//               runOnUiThread { /* close YOUR app's protected screens and show the message */ }
-//           }
-//       }.start()
-//   }

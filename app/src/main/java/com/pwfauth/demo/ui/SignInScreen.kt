@@ -1,205 +1,199 @@
 package com.pwfauth.demo.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pwfauth.demo.AuthController
-import com.pwfauth.demo.BuildConfig
+import com.pwfauth.demo.*
+import android.content.Intent
+import androidx.core.net.toUri
+import android.widget.Toast
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.*
+
+@Composable
+internal fun Page(content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().background(Pwf.bg).safeDrawingPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+    }
+}
+
+@Composable
+internal fun Header() {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PwfMark(size = 28.dp)
+        Spacer(Modifier.width(9.dp))
+        Text("PWF Auth", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Pwf.text)
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, "https://pwfauth.com/customer".toUri()))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, "Open pwfauth.com/customer in your browser.", Toast.LENGTH_LONG).show()
+            }
+        }) {
+            Text("Customer portal", color = Pwf.mute, fontSize = 13.sp)
+            Spacer(Modifier.width(5.dp))
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(15.dp), tint = Pwf.mute)
+        }
+    }
+    HorizontalDivider(color = Pwf.line2)
+}
+
+@Composable
+internal fun Input(label: String, text: String, hidden: Boolean = false, enabled: Boolean = true, change: (String) -> Unit) {
+    var show by remember(label) { mutableStateOf(false) }
+    LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) show = false }
+    OutlinedTextField(text, change, singleLine = true, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag(label),
+        label = { Text(label) }, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false,
+            keyboardType = if (hidden) KeyboardType.Password else KeyboardType.Text),
+        visualTransformation = if (hidden && !show) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = if (!hidden) null else { {
+            IconButton(onClick = { show = !show }) {
+                Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    (if (show) "Hide " else "Show ") + label, Modifier.size(19.dp), tint = Pwf.mute)
+            }
+        } },
+        colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Pwf.line2,
+            unfocusedContainerColor = Pwf.surface, focusedContainerColor = Pwf.surface,
+            unfocusedLabelColor = Pwf.mute, focusedBorderColor = Pwf.mute))
+}
+
+@Composable
+internal fun Primary(label: String, enabled: Boolean, action: () -> Unit) {
+    Button(onClick = action, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Pwf.text, contentColor = Pwf.bg,
+            disabledContainerColor = Pwf.surface2, disabledContentColor = Pwf.mute)) {
+        Text(label, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+internal fun Feedback(auth: AuthController) {
+    if (auth.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Pwf.mint, trackColor = Pwf.surface2)
+    auth.error?.let { Text(it, color = Color(0xFFFFA09C), style = MaterialTheme.typography.bodyMedium) }
+    auth.notice?.let { Text(it, color = Pwf.mint, style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
+internal fun Confirm(title: String, details: String, label: String, cancel: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(onDismissRequest = cancel, containerColor = Pwf.surface,
+        title = { Text(title, color = Pwf.text) },
+        text = { Text(details, color = Pwf.mute) },
+        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
+        confirmButton = { Button(onClick = confirm) { Text(label) } })
+}
 
 @Composable
 fun SignInScreen(auth: AuthController) {
-    var byAccount by rememberSaveable { mutableStateOf(false) }
-    var key by rememberSaveable { mutableStateOf("") }
-    var user by rememberSaveable { mutableStateOf("") }
-    var pass by rememberSaveable { mutableStateOf("") }
-    val focus = LocalFocusManager.current
-    val canGo = !auth.busy && if (byAccount) user.isNotBlank() && pass.isNotEmpty() else key.isNotBlank()
-    val go = {
-        if (canGo) {
-            focus.clearFocus()
-            if (byAccount) auth.loginAccount(user, pass) else auth.loginKey(key)
+    // No saved-instance state or disk persistence for credentials.
+    var secret by remember { mutableStateOf(BuildConfig.PWF_APP_SECRET) }
+    var key by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf(false) }
+    var register by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf("") }
+    val ready = !auth.busy
+    val enabled = ready && secret.isNotBlank() &&
+        if (account) user.isNotBlank() && pass.isNotEmpty() else key.isNotBlank()
+    fun mode(byAccount: Boolean, create: Boolean = false) {
+        account = byAccount
+        register = create
+        key = ""
+        pass = ""
+        email = ""
+        auth.clearError()
+    }
+    LaunchedEffect(auth.notice) {
+        if (register && auth.notice != null) {
+            register = false
+            email = ""
         }
     }
+    BackHandler(register && ready) { mode(true) }
 
-    Column(
-        Modifier.fillMaxSize().background(Pwf.bg).statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-    ) {
-        Spacer(Modifier.height(56.dp))
-        PwfMark(44.dp)
-        Spacer(Modifier.height(28.dp))
-        Text("Sign in", style = MaterialTheme.typography.headlineSmall, color = Pwf.text)
+    Page {
+        Header()
         Spacer(Modifier.height(6.dp))
-        Text("This app is protected by PWF Auth. Use your license key or your account", style = MaterialTheme.typography.bodyMedium, color = Pwf.mute)
-        Spacer(Modifier.height(28.dp))
-
-        Segmented(byAccount) { byAccount = it; auth.clearError() }
-        Spacer(Modifier.height(16.dp))
-
-        AnimatedContent(byAccount, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "form") { acc ->
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!acc) {
-                    Field(key, { key = it.uppercase() }, "License key", Icons.Outlined.Key, mono = true,
-                        caps = KeyboardCapitalization.Characters, ime = ImeAction.Go, onIme = go)
-                } else {
-                    Field(user, { user = it }, "Username", Icons.Outlined.Person, ime = ImeAction.Next, onIme = { focus.moveFocus(FocusDirection.Down) })
-                    Field(pass, { pass = it }, "Password", Icons.Outlined.Lock, password = true, ime = ImeAction.Go, onIme = go)
+        Text(if (register) "Create account" else "Sign in", color = Pwf.text,
+            fontWeight = FontWeight.SemiBold, fontSize = 29.sp)
+        Text(if (register) "Use the same app as your license." else "Use a license key or your customer account.",
+            color = Pwf.mute, style = MaterialTheme.typography.bodyMedium)
+        if (!register) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Pwf.surface).padding(4.dp)) {
+                listOf("License key", "Account").forEachIndexed { index, label ->
+                    val selected = account == (index == 1)
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                        .background(if (selected) Pwf.line2 else Color.Transparent)
+                        .clickable(enabled = ready && !selected) { mode(index == 1) }
+                        .padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+                        Text(label, color = if (selected) Pwf.text else Pwf.mute, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }
-
-        AnimatedVisibility(auth.error != null) {
-            Row(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(Pwf.red.copy(alpha = .08f)).border(1.dp, Pwf.red.copy(alpha = .3f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 11.dp)) {
-                Text(auth.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF9C9C))
+        if (BuildConfig.PWF_APP_SECRET.isBlank()) {
+            Input("App secret", secret, true, ready) { secret = it.trim(); auth.clearError() }
+            Text("For developers · From App settings. Kept in memory only.", color = Pwf.mute,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (account) {
+            Input("Username", user, enabled = ready) { user = it }
+            if (register) Input("Email", email, enabled = ready) { email = it }
+            Input("Password", pass, true, ready) { pass = it }
+        } else {
+            Input("License key", key, true, ready) { key = it; auth.clearError() }
+        }
+        Feedback(auth)
+        Primary(if (register) "Create account" else "Sign in", enabled) {
+            when {
+                register -> auth.register(secret, user, pass, email)
+                account -> auth.loginAccount(secret, user, pass)
+                else -> auth.loginKey(secret, key)
+            }
+            pass = ""
+        }
+        if (account) {
+            TextButton(onClick = { mode(true, !register) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+                Text(if (register) "Back to sign in" else "Create account")
+            }
+        } else {
+            if (auth.canMove) OutlinedButton(onClick = { confirm = "move" }, enabled = enabled,
+                modifier = Modifier.fillMaxWidth()) { Text("Move license to this phone") }
+            TextButton(onClick = { confirm = "trial" }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+                Text("Start a free trial")
             }
         }
-
-        Spacer(Modifier.height(20.dp))
-        PrimaryButton(if (byAccount) "Sign in" else "Activate", busy = auth.busy, enabled = canGo, onClick = go)
-
-        Spacer(Modifier.height(64.dp))
-        DeviceFooter(auth.hwid)
-        Spacer(Modifier.height(24.dp))
+        Text("Android  ${BuildConfig.VERSION_NAME}    /    pwfauth.com", color = Pwf.mute,
+            style = MaterialTheme.typography.bodySmall)
     }
-}
-
-@Composable
-private fun Segmented(byAccount: Boolean, onChange: (Boolean) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(Pwf.surface)
-        .border(1.dp, Pwf.line, RoundedCornerShape(12.dp)).padding(4.dp)) {
-        val half = maxWidth / 2
-        val x by animateDpAsState(if (byAccount) half else 0.dp, label = "seg")
-        Box(Modifier.offset(x = x).width(half).fillMaxSize().clip(RoundedCornerShape(9.dp)).background(Pwf.surface2)
-            .border(1.dp, Pwf.line2, RoundedCornerShape(9.dp)))
-        Row(Modifier.fillMaxSize()) {
-            listOf(false to "License key", true to "Account").forEach { (v, label) ->
-                Box(Modifier.weight(1f).fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { onChange(v) },
-                    contentAlignment = Alignment.Center) {
-                    Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = if (byAccount == v) Pwf.text else Pwf.mute)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Field(
-    value: String, onChange: (String) -> Unit, hint: String, icon: ImageVector,
-    password: Boolean = false, mono: Boolean = false, caps: KeyboardCapitalization = KeyboardCapitalization.None,
-    ime: ImeAction = ImeAction.Done, onIme: () -> Unit = {},
-) {
-    var shown by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(12.dp)).background(Pwf.surface)
-            .border(1.dp, if (focused) Pwf.mute2 else Pwf.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = Pwf.mute, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(hint, color = Pwf.mute2, fontSize = 15.sp)
-            BasicTextField(
-                value, onChange, singleLine = true,
-                textStyle = TextStyle(color = Pwf.text, fontSize = 15.sp, fontFamily = if (mono) Pwf.mono else null, letterSpacing = if (mono) 0.5.sp else 0.sp),
-                cursorBrush = SolidColor(Pwf.text),
-                visualTransformation = if (password && !shown) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(capitalization = caps, autoCorrectEnabled = false,
-                    keyboardType = if (password) KeyboardType.Password else KeyboardType.Ascii, imeAction = ime),
-                keyboardActions = KeyboardActions(onAny = { onIme() }),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-            )
-        }
-        if (password) {
-            Icon(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (shown) "Hide password" else "Show password",
-                tint = Pwf.mute, modifier = Modifier.size(20.dp).clickable { shown = !shown })
-        }
-    }
-}
-
-@Composable
-fun PrimaryButton(label: String, busy: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (enabled || busy) Color.White else Color.White.copy(alpha = .18f))
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Pwf.bg, strokeWidth = 2.dp)
-        else Text(label, color = if (enabled) Pwf.bg else Pwf.mute, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun DeviceFooter(hwid: String) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("This device", style = MaterialTheme.typography.labelMedium, color = Pwf.mute2)
-        Text(hwid, fontFamily = Pwf.mono, fontSize = 12.sp, color = Pwf.mute)
-        Text(BuildConfig.PWF_BASE_URL.removePrefix("https://").removePrefix("http://"), fontSize = 12.sp, color = Pwf.mute2)
+    when (confirm) {
+        "move" -> Confirm("Move this license?", "This disconnects every linked device. A cooldown may apply. Sign in afterward to link this phone.",
+            "Unlink devices", { confirm = "" }) { confirm = ""; auth.move(secret, key) }
+        "trial" -> Confirm("Start a free trial?", "This uses the trial for this device if the developer offers one.",
+            "Start trial", { confirm = "" }) { confirm = ""; auth.trial(secret) }
     }
 }

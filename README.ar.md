@@ -1,89 +1,49 @@
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.tr.md">Türkçe</a> · <b>العربية</b></p>
-<p align="center">شروحات بالفيديو: <a href="https://www.youtube.com/@pwfauth">youtube.com/@pwfauth</a></p>
+[English](README.md) · **العربية** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-# مثال PWF Auth لأندرويد
+# تطبيق PWF Auth لأندرويد
 
-تطبيق أندرويد صغير محمي بـ [PWF Auth](https://pwfauth.com): مفاتيح الترخيص وحسابات العملاء والإيقاف عن بُعد، مكتوب بلغة Kotlin وواجهة Jetpack Compose
+مثال بلغة Kotlin وواجهة Jetpack Compose يوضّح كيف يسجّل العميل الدخول بمفتاح ترخيص أو حساب، وكيف يتابع التطبيق صلاحية الجلسة ويغلقها عندما ينهي الخادم الوصول.
 
-- **تسجيل الدخول** بمفتاح ترخيص أو بحساب عميل (اسم المستخدم وكلمة المرور)
-- **مفتاح واحد لهاتف واحد**: لكل هاتف معرّف جهاز خاص به، يُبنى من معرّف Android واسم حزمة تطبيقك
-- **جلسة مباشرة**: يتواصل التطبيق مع الخادم كل 30 ثانية، ويظهر الهاتف في صفحة Sessions في لوحة التحكم
-- **الإيقاف عن بُعد**: احظر مفتاحاً أو أوقفه مؤقتاً أو أنهِ صلاحيته من لوحة التحكم، وعند التحقق التالي يُغلَق التطبيق ويُخبَر المستخدم بالسبب. ويُغلَق أيضاً بعد ثلاث مرات تحقق متتالية دون رد حقيقي، فحجب الخادم لا يُبقي التطبيق مفتوحاً
-- **مشفّر**: كل طلب وكل رد محميّان بسر التطبيق (AES-256 و HMAC-SHA256)
-- **موقّع من الخادم**: يوقّع الخادم كل رد لذلك الطلب وحده، بما فيه سلسلة الاستعلام والترويسات، بمفتاحه الخاص (RSA-SHA256)، ويتحقق التطبيق من التوقيع بالمفتاح العام الموجود داخل `PWFLicense.kt`. لا يستطيع وسيط (proxy) أو تحويل عبر ملف hosts أو خادم مزيّف أن يُدخل أحداً إلى التطبيق، حتى لو كان يملك سر التطبيق
+[v1.3.0](https://github.com/pwfauth/pwfauth-android/releases/tag/v1.3.0) · [الترقية والتوقيع](MIGRATION.md) · [بوابة العملاء](https://pwfauth.com/customer) · [شرح بالفيديو](https://youtu.be/9el-Mx-jdGo)
 
-## التشغيل
+<p align="center">
+  <img src="docs/login.png" width="36%" alt="PWF Auth · Sign in">
+  <img src="docs/overview.png" width="36%" alt="PWF Auth · لقطتان من محاكي Android 16. بيانات لوحة الترخيص تجريبية.">
+</p>
 
-1. أنشئ تطبيقاً في لوحة التحكم على [pwfauth.com](https://pwfauth.com) (Applications → New application)، ثم أنشئ بعض المفاتيح من صفحة Licences
-2. استنسخ هذا المستودع
+لقطتان من محاكي Android 16. بيانات لوحة الترخيص تجريبية.
 
-   ```bash
-   git clone https://github.com/pwfauth/pwfauth-android
-   ```
+## تشغيل المثال
 
-3. انسخ `local.properties.example` إلى `local.properties` وضع فيه سر التطبيق (من صفحة Applications، ثم تطبيقك، ثم App secret)
+ثبّت JDK 21 ومنصّة Android SDK 36. افتح المجلد في Android Studio وشغّل التطبيق على Android 8.0 أو أحدث، أو استخدم أمر Gradle التالي.
 
-   ```properties
-   PWF_APP_SECRET=your-app-secret
-   ```
+```sh
+git clone https://github.com/pwfauth/pwfauth-android.git
+cd pwfauth-android
+./gradlew :app:installDebug
+```
 
-4. افتح المجلد في Android Studio وشغّله، أو شغّله من سطر الأوامر
+Windows PowerShell · `.\gradlew.bat :app:installDebug`
 
-   ```bash
-   ./gradlew installDebug
-   ```
+في أول تجربة اترك `PWF_APP_SECRET` فارغًا. أدخل سرّ التطبيق المكوّن من 64 خانة سداسية عشرية من **App settings** على الهاتف. استخدم مفتاحًا أو حسابًا تجريبيًا من التطبيق نفسه. قد يربط تسجيل الدخول الجهاز بالترخيص.
 
-الملف `local.properties` مُدرج في `.gitignore`، لذلك لن يصل سرّك إلى Git أبداً. لكنه يبقى داخل ملف APK كما في أي تطبيق عميل: فعّل تقليص الشيفرة (R8) في نسخة الإصدار (release)، كما يفعل `app/build.gradle.kts` أصلاً
+## تجربة الميزات
 
-## الاستخدام في تطبيقك
+1. من **Account** أنشئ حسابًا أو سجّل الدخول. تغيير كلمة المرور ينهي جلسات الحساب على كل الأجهزة. بدء التجربة المجانية يستهلك التجربة المتاحة للجهاز إذا فعّلها المطوّر.
+2. انسخ رقم **Support ID** المكوّن من ثمانية أرقام عند ظهوره. احتفظ بمفتاحك وكلمة مرورك لنفسك. افتح **Customer portal** للاطّلاع على تفاصيل الأجهزة والتراخيص.
+3. عند بلوغ حدّ الأجهزة يطلب خيار **Move license to this phone** موافقتك قبل فصل جميع الأجهزة. قد تنطبق فترة انتظار. سجّل الدخول مجددًا لربط الهاتف.
+4. حدّث قائمة **Add-ons** أو فعّل إضافة بمفتاح تجريبي. أدخل اسم الملف في **Protected files**. يتحقق التطبيق من توقيع الرد وبصمة SHA-256 قبل فتح نافذة اختيار مكان الحفظ، ولا يشغّل الملف.
+5. يقارن **Check for updates** إصدار المثال بالقناة المستقرّة لتطبيقك. إذا طلب الخادم إصدارًا أحدث، تنتهي الجلسة وتظهر رسالة تطلب التحديث.
 
-1. افتح صفحة **SDK generator** في لوحة التحكم، واختر تطبيقك ثم تبويب **Android**، ونزّل الملف `PWFLicense.kt`
-2. ضع الملف في وحدة التطبيق (app module)، مثلاً `app/src/main/java/com/pwfauth/sdk/PWFLicense.kt`
-3. أضف صلاحية الإنترنت إلى `AndroidManifest.xml`
+## الاختبارات والدمج
 
-   ```xml
-   <uses-permission android:name="android.permission.INTERNET" />
-   ```
+يشغّل الأمر الأول الاختبارات المحلية ويبني نسخة إصدار غير موقّعة. يشغّل الثاني اختبارات الواجهة على محاكي أو هاتف اختبار متصل. تعتمد الاختبارات على بيانات تجريبية ولا تحتاج حساب عميل.
 
-4. سجّل الدخول خارج مؤشر الترابط الرئيسي، ثم شغّل التحقق الدوري (heartbeat)
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+./gradlew :app:connectedDebugAndroidTest
+```
 
-   ```kotlin
-   val client = PWFLicense(context)
+[PWFLicense.kt](app/src/main/java/com/pwfauth/demo/PWFLicense.kt) · [AuthController.kt](app/src/main/java/com/pwfauth/demo/AuthController.kt) · [Session.kt](app/src/main/java/com/pwfauth/demo/Session.kt) · [ui](app/src/main/java/com/pwfauth/demo/ui)
 
-   lifecycleScope.launch {
-       val result = withContext(Dispatchers.IO) { client.login(key) }
-       if (!result.optBoolean("success")) {
-           showError(result.optString("message"))      // for example "This license key does not exist"
-           return@launch
-       }
-       openApp()
-       thread {
-           client.runHeartbeat { code, message ->
-               // BANNED, PAUSED, EXPIRED, HWID_RESET, SESSION_REVOKED, NETWORK_LOST …
-               runOnUiThread { closeApp(code, message) }
-           }
-       }
-   }
-   ```
-
-تعمل حسابات العملاء بالطريقة نفسها: `client.loginAccount(username, password)`، ثم التحقق الدوري نفسه
-
-يعمل المثال على Android 8.0 (minSdk 26) أو أحدث، دون أي اعتماديات إضافية في Gradle، فكلٌّ من `org.json` و `HttpURLConnection` جزء من Android
-
-## محتويات المستودع
-
-| المسار | الوصف |
-| --- | --- |
-| `app/src/main/java/com/pwfauth/demo/PWFLicense.kt` | العميل: الشيفرة نفسها التي يولّدها SDK generator لأندرويد، مع قراءة السر من `BuildConfig` |
-| `app/src/main/java/com/pwfauth/demo/AuthController.kt` | تسجيل الدخول ومؤشر ترابط التحقق الدوري والإيقاف عن بُعد، على شكل حالة Compose |
-| `app/src/main/java/com/pwfauth/demo/ui/` | شاشة تسجيل الدخول وشاشة الجلسة المباشرة والنافذة التي توضّح سبب انتهاء الجلسة |
-
-## التحديث من إصدار أقدم
-
-الإصدار 1.0 من هذا المثال (SDK 2.1) لم يكن يتحقق من أن الرد جاء من خادم الترخيص. والإصدار 1.1 (SDK 2.2) يرفض كل رد لم يوقّعه الخادم لذلك الطلب نفسه. أما الإصدار 1.2 فيستخدم ملف Android من SDK generator بالإصدار SDK 2.3، وهو يطلب الإصدار الثاني للردود الموقّعة: يشمل التوقيع أيضاً سلسلة الاستعلام وترويسة `Authorization` وسر التطبيق في الطلب
-
-إذا كان في تطبيقك ملف `PWFLicense.kt` من SDK 2.2 أو أقدم (السطر الأول في الملف يذكر الإصدار)، فنزّل ملف Android من جديد من SDK generator. يُبنى معرّف الجهاز بالطريقة نفسها، فتبقى المفاتيح والحسابات على الهواتف نفسها
-
-## الرخصة
-
-مرخّص بموجب MIT، راجع [LICENSE](LICENSE)
+[PWF Auth](https://pwfauth.com/) · [YouTube](https://www.youtube.com/@pwfauth) · [MIT](LICENSE)
